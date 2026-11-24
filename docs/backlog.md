@@ -80,6 +80,31 @@
   - *Direction.* The duplicate check skips pairs linked by parent/child (and by origin task), and flags only tasks
     with no such link.
 
+- **A task stalls when a run loses Core mid-way, recorded 2026-11-24, not planned.**
+  - *What happened.* In tvorog the Cheflet redesign (546b6fb5) depends on the audit (5478feb2), which waited for the
+    PM's onboarding subtask d00f37f9. On 2026-11-24 around 02:24–02:33 the PM ran on `factory-android-1`, whose socat
+    forward to Core (127.0.0.1:8080 → main Mac :8445) was dropping connections. Push and `gh pr merge 9` were refused
+    by the task-merge command shim: "connection refused" on 127.0.0.1:8080. The PM retried across runs 4–11 (about
+    $1.9), then parked with `wait from: ceo, expects_unprompted` ("CEO will write after the owner answers"). The
+    owner's decision on f09bea5e arrived at 14:39 and nobody woke the PM to retry the merge. The chain stood still until
+    the owner noticed it and a directive was sent by hand at 15:2x; the merge then went through at once.
+  - *Four defects.*
+    1. *A wait with no one bound to answer.* `expects_unprompted` takes the agent's word that the other side will
+       write, with no deadline and no escalation. Related events (a recorded decision on the task, Core reachable
+       again) do not wake the task either. Direction: an `expects_unprompted` wait gets a default deadline that
+       escalates to the manager, and a recorded decision the task proposed wakes it.
+    2. *An infrastructure failure is handed to the agent.* "Core unreachable from the node" came back to the PM as an
+       ordinary failed merge, so the agent spent runs retrying and writing handoffs. Direction: the shim reports a
+       typed `core_unreachable` error, Core treats it as a node fault (the run ends `infra`, no agent attempt is
+       counted), and the merge is retried once the node reaches Core again.
+    3. *A node that cannot reach Core keeps claiming work.* `factory-android-1` stayed ready while its forward to Core
+       was flapping. Readiness does not check that tools inside a run (the shim on 127.0.0.1:8080) can reach Core.
+       Direction: the node probes the same loopback endpoint the shim uses and stops claiming work while it fails.
+    4. *The owner did not see the agent's report.* The PM said it filed report 9b08ab92 "with an action for the
+       owner", but `factory escalations` was empty and the owner only noticed the stall by the redesign not moving.
+       Direction: a report that asks the owner to act lands in escalations (and Telegram), not only in the inbox.
+  - Give it its own OpenSpec change when picked up; (2) and (3) can go together.
+
 The NATS company-isolation issue (a node's NATS login could damage other companies' streams, and a
 revoked node kept its login) is closed by `http-node-transport`: NATS is removed and nodes reach Core only through
 signed HTTPS requests, checked per company and per node.
