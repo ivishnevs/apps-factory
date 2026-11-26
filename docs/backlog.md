@@ -2,6 +2,24 @@
 
 ## Known issues
 
+- **A task parked on a message from a parent that is parked on its children never wakes, recorded 2026-11-26, not
+  planned.**
+  - *What happened.* In tvorog/books the product manager split the goal "«Акт» on Flutter" into four child tasks and
+    parked the parent with `parked:children`. One child, developer's OpenSpec proposal `add-stub-assets`, passed review
+    at 14:29, and developer asked the PM (by message) to send the proposal to the owner for approval, then parked with
+    `parked:message` from `product-manager`. At 14:31 the CEO approved the artifact `add-stub-assets-proposal` by
+    delegation (`approval.resolved`). Nothing woke either task: the child waited for the PM's message, the PM waited for
+    the child to finish. The dependent implementation task (`523d…`) stayed READY on `dependencies`. The project sat
+    idle for over an hour until a person looked.
+  - *Why.* Two gaps. (1) A parent parked on `children` is not woken by a message from a child, so a child cannot ask
+    its parent anything without deadlocking. (2) An approval of the child's own artifact does not wake the child when
+    it is parked on a message, although the approval is exactly what the message was about.
+  - *Direction.* Core detects the cycle instead of prompts working around it: a message to an agent whose only open
+    work is a task parked on `children` wakes that task (or its conversation); resolving an approval of an artifact
+    owned by a parked task wakes that task with the verdict; and a project where every open task waits on another
+    open task in the same project shows as stalled with the cycle named, in the board and in `factory tasks why`. Give
+    it its own OpenSpec change when picked up.
+
 - **An HTML artifact that touches `localStorage` renders blank in the web UI, recorded 2026-11-17, not planned.**
   - *What happened.* The approval card of a Stashy design task (artifact `stashy-home-design` v5-a/v5-b, 6 MiB
     self-contained prototypes) showed only the page background and the phone frame. The prototype's script begins
