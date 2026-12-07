@@ -2,6 +2,29 @@
 
 ## Known issues
 
+- **A run whose terminal event cannot be written on a full disk stays RUNNING, recorded 2026-12-07, not planned.**
+  - *What happened.* In tvorog/whspr the main Mac's data volume filled up at 2026-12-06 23:51 while the developer ran
+    the Watch 4/4 integration check (task 5f7f0770, run e449bb8b) with paired simulators. The node logged
+    `worktree seal`, `session record` and "terminal event publication failed; lease recovery required" (spool write
+    failed); the agent process was gone. Core kept the run RUNNING and the task `IN_PROGRESS live_run` for 1 h 25 min,
+    past the run's 3600 s timeout, with no inspect escalation and nothing for the owner. Free space came back (2 GiB at
+    00:00, 8.6 GiB at 01:14 after the owner deleted caches), but the lost terminal event was never sent again. At 01:17
+    the owner ran `factory runs cancel`: Core ended the run `lost: missing from node inventory` and the task went
+    `CANCELLED`, so it had to be reopened by hand. The agent's worktree was kept by the janitor (`stale_copy`).
+  - *Four defects.*
+    1. *A terminal event that fails to spool is dropped.* Direction: the worker keeps the terminal event in memory
+       and retries it (spool or direct report) until Core accepts it, also after the disk recovers.
+    2. *Core does not notice a run missing from the node's inventory.* The node stopped running it at 23:51, yet Core
+       found out only when the run was cancelled, and did not enforce the RunSpec timeout either. Direction: Core
+       reconciles RUNNING runs against the node's inventory on every heartbeat and ends a missing one as `lost`
+       (infra), and ends runs past their timeout plus a grace.
+    3. *A lost run ends its task as cancelled.* Freeing a dead run made the task terminal. Direction: a run that ends
+       `lost` or `infra` returns its task to READY (no agent attempt counted), whoever triggered the reconciliation.
+    4. *A full disk is not the owner's alert.* The node paused claims at the critical watermark, but the run in
+       progress still filled the disk, and the owner learned of it from the stuck task. Direction: crossing the
+       critical watermark raises an owner escalation with the largest consumers on the node.
+  - Give it its own OpenSpec change when picked up; (1)–(3) can go together.
+
 - **A task parked on a message from a parent that is parked on its children never wakes, recorded 2026-11-26, not
   planned.**
   - *What happened.* In tvorog/books the product manager split the goal "«Акт» on Flutter" into four child tasks and
