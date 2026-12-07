@@ -18,8 +18,10 @@
        found out only when the run was cancelled, and did not enforce the RunSpec timeout either. Direction: Core
        reconciles RUNNING runs against the node's inventory on every heartbeat and ends a missing one as `lost`
        (infra), and ends runs past their timeout plus a grace.
-    3. *A lost run ends its task as cancelled.* Freeing a dead run made the task terminal. Direction: a run that ends
-       `lost` or `infra` returns its task to READY (no agent attempt counted), whoever triggered the reconciliation.
+    3. *A lost run ends its task as cancelled.* Freeing a dead run made the task terminal. The PM saw the cancelled
+       task and at once created a re-run (f28ebbf9); the owner had reopened the original meanwhile, so two developers ran
+       the same check on the same simulators until the duplicate was cancelled. Direction: a run that ends `lost` or
+       `infra` returns its task to READY (no agent attempt counted), whoever triggered the reconciliation.
     4. *A full disk is not the owner's alert.* The node paused claims at the critical watermark, but the run in
        progress still filled the disk, and the owner learned of it from the stuck task. Direction: crossing the
        critical watermark raises an owner escalation with the largest consumers on the node.
