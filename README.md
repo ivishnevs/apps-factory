@@ -149,6 +149,7 @@ The workspace is an absolute path on the node's machine, not inside a container.
 ./bin/factory costs [--task T|--agent A|--by task|agent|day|model|project|--day|--model] [--since 24h]
 ./bin/factory rules company|PROJECT [TEXT|-]   # standing rules; time-zone [ZONE] for daily budgets
 ./bin/factory telegram bind                    # one-time code: send /start CODE to the bot
+./bin/factory schedules list|create|get|update|enable|disable|delete   # recurring tasks (docs/schedules.md)
 ./bin/factory projects ... | tasks ... | runs ... | inbox ... | approvals ... | artifacts ...
 ./bin/factory reports ... | decisions ... | agents ... | skills ... | nodes ...
 ```

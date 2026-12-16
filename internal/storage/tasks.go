@@ -410,100 +410,103 @@ func (s *Store) Tasks(ctx context.Context, company, project, status string) ([]t
 	return out, nil
 }
 func (s *Store) CreateTask(ctx context.Context, company string, in tasks.Create) (tasks.Task, error) {
-	return mutate(ctx, s, company, "task.create", in.RequestID, in, func(tx *Tx) (tasks.Task, error) {
-		t := tasks.Task{ID: in.ID, ProjectID: in.ProjectID, Title: in.Title, Description: in.Description, Priority: in.Priority, Assignee: in.Assignee, CreatedBy: in.CreatedBy, ParentTaskID: in.ParentTaskID, OpenSpecChange: in.OpenSpecChange, Dependencies: in.Dependencies, RequiredArtifacts: in.RequiredArtifacts, OriginTask: in.OriginTask, OriginRun: in.OriginRun, SideEffects: in.SideEffects, ReviewBy: strings.TrimSpace(in.ReviewBy), Status: "BACKLOG", Version: 1, CreatedAt: tx.now().Unix(), UpdatedAt: tx.now().Unix()}
-		if t.ID == "" {
-			t.ID = protocol.ID()
+	return mutate(ctx, s, company, "task.create", in.RequestID, in, func(tx *Tx) (tasks.Task, error) { return createTaskTx(ctx, tx, in) })
+}
+
+// createTaskTx creates a task in tx (CreateTask's body; a schedule's firing creates its task in its own transaction).
+func createTaskTx(ctx context.Context, tx *Tx, in tasks.Create) (tasks.Task, error) {
+	t := tasks.Task{ID: in.ID, ProjectID: in.ProjectID, Title: in.Title, Description: in.Description, Priority: in.Priority, Assignee: in.Assignee, CreatedBy: in.CreatedBy, ParentTaskID: in.ParentTaskID, OpenSpecChange: in.OpenSpecChange, Dependencies: in.Dependencies, RequiredArtifacts: in.RequiredArtifacts, OriginTask: in.OriginTask, OriginRun: in.OriginRun, Scheduled: in.Scheduled, SideEffects: in.SideEffects, ReviewBy: strings.TrimSpace(in.ReviewBy), Status: "BACKLOG", Version: 1, CreatedAt: tx.now().Unix(), UpdatedAt: tx.now().Unix()}
+	if t.ID == "" {
+		t.ID = protocol.ID()
+	}
+	if t.CreatedBy == "" {
+		t.CreatedBy = "owner"
+	}
+	if t.CreatedBy == "owner" {
+		t.CreatedByPerson = personName(ctx)
+	}
+	if t.Dependencies == nil {
+		t.Dependencies = []string{}
+	}
+	if !entityName.MatchString(t.ID) || strings.TrimSpace(t.Title) == "" || len(t.Title) > 1024 || len(t.Description) > 64*1024 || t.Priority < -1000 || t.Priority > 1000 {
+		return t, inputError("valid task id/title and priority -1000..1000 required")
+	}
+	if err := validTaskResources(in.Resources); err != nil {
+		return t, err
+	}
+	if len(in.Resources) > 0 {
+		t.Resources = maps.Clone(in.Resources)
+	}
+	if _, err := projectTx(ctx, tx, t.ProjectID); err != nil {
+		return t, err
+	}
+	if dup, err := duplicateTask(ctx, tx, t, in.Roles); err != nil || dup != nil {
+		if dup != nil {
+			dup.Deduplicated = true
+			return *dup, nil
 		}
-		if t.CreatedBy == "" {
-			t.CreatedBy = "owner"
-		}
-		if t.CreatedBy == "owner" {
-			t.CreatedByPerson = personName(ctx)
-		}
-		if t.Dependencies == nil {
-			t.Dependencies = []string{}
-		}
-		if !entityName.MatchString(t.ID) || strings.TrimSpace(t.Title) == "" || len(t.Title) > 1024 || len(t.Description) > 64*1024 || t.Priority < -1000 || t.Priority > 1000 {
-			return t, inputError("valid task id/title and priority -1000..1000 required")
-		}
-		if err := validTaskResources(in.Resources); err != nil {
-			return t, err
-		}
-		if len(in.Resources) > 0 {
-			t.Resources = maps.Clone(in.Resources)
-		}
-		if _, err := projectTx(ctx, tx, t.ProjectID); err != nil {
-			return t, err
-		}
-		if dup, err := duplicateTask(ctx, tx, t, in.Roles); err != nil || dup != nil {
-			if dup != nil {
-				dup.Deduplicated = true
-				return *dup, nil
-			}
-			return t, err
-		}
-		kind, ok := tasks.WorkKind(in.Kind)
-		if !ok {
-			return t, inputError("kind must be work or spec")
-		}
-		t.Kind = kind
-		if t.OpenSpecChange != "" && in.OriginRun != "" && strings.TrimSpace(in.Kind) == "" {
-			// task-kinds: an agent linking a change says what the task does with it.
-			return t, inputError(fmt.Sprintf("openspec_change %s needs kind: spec when this task writes or amends the change (its proposal need not exist yet), work when it implements a change already merged to the default branch (checked before every run)", t.OpenSpecChange))
-		}
-		if err := checkTaskChange(t); err != nil {
-			return t, err
-		}
-		if t.ParentTaskID != "" {
-			parent, err := taskTx(ctx, tx, t.ParentTaskID)
-			if err != nil {
-				return t, err
-			}
-			if parent.ProjectID != t.ProjectID {
-				return t, inputError("parent must belong to same project")
-			}
-		}
-		if err := requiredArtifacts(ctx, tx, t.ProjectID, t.RequiredArtifacts); err != nil {
-			return t, err
-		}
-		if err := checkTeam(ctx, tx, t.ProjectID, t.Assignee); err != nil {
-			return t, err
-		}
-		if in.Ready {
-			if t.Assignee == "" {
-				return t, inputError("assignee required to create a ready task")
-			}
-			t.Status = "READY" // unapproved required artifacts hold it (reads show BLOCKED)
-		}
-		// task-duplicate-warnings: covered work (explicit or inferred) and the tasks this one replaces.
-		if err := coverTask(ctx, tx, &t, in.Covers, true); err != nil {
-			return t, err
-		}
-		replaced, err := replaceable(ctx, tx, &t, in.Replaces)
+		return t, err
+	}
+	kind, ok := tasks.WorkKind(in.Kind)
+	if !ok {
+		return t, inputError("kind must be work or spec")
+	}
+	t.Kind = kind
+	if t.OpenSpecChange != "" && in.OriginRun != "" && strings.TrimSpace(in.Kind) == "" {
+		// task-kinds: an agent linking a change says what the task does with it.
+		return t, inputError(fmt.Sprintf("openspec_change %s needs kind: spec when this task writes or amends the change (its proposal need not exist yet), work when it implements a change already merged to the default branch (checked before every run)", t.OpenSpecChange))
+	}
+	if err := checkTaskChange(t); err != nil {
+		return t, err
+	}
+	if t.ParentTaskID != "" {
+		parent, err := taskTx(ctx, tx, t.ParentTaskID)
 		if err != nil {
 			return t, err
 		}
-		b, _ := json.Marshal(t)
-		if _, err := tx.ExecContext(ctx, "INSERT INTO tasks(id,project_id,status,assignee,priority,version,body,created_at,company_id) VALUES(?,?,?,?,?,?,?,?,?)", t.ID, t.ProjectID, t.Status, t.Assignee, t.Priority, t.Version, b, t.CreatedAt, tx.company); err != nil {
+		if parent.ProjectID != t.ProjectID {
+			return t, inputError("parent must belong to same project")
+		}
+	}
+	if err := requiredArtifacts(ctx, tx, t.ProjectID, t.RequiredArtifacts); err != nil {
+		return t, err
+	}
+	if err := checkTeam(ctx, tx, t.ProjectID, t.Assignee); err != nil {
+		return t, err
+	}
+	if in.Ready {
+		if t.Assignee == "" {
+			return t, inputError("assignee required to create a ready task")
+		}
+		t.Status = "READY" // unapproved required artifacts hold it (reads show BLOCKED)
+	}
+	// task-duplicate-warnings: covered work (explicit or inferred) and the tasks this one replaces.
+	if err := coverTask(ctx, tx, &t, in.Covers, true); err != nil {
+		return t, err
+	}
+	replaced, err := replaceable(ctx, tx, &t, in.Replaces)
+	if err != nil {
+		return t, err
+	}
+	b, _ := json.Marshal(t)
+	if _, err := tx.ExecContext(ctx, "INSERT INTO tasks(id,project_id,status,assignee,priority,version,body,created_at,company_id) VALUES(?,?,?,?,?,?,?,?,?)", t.ID, t.ProjectID, t.Status, t.Assignee, t.Priority, t.Version, b, t.CreatedAt, tx.company); err != nil {
+		return t, err
+	}
+	if err := dependencies(ctx, tx, t); err != nil {
+		return t, err
+	}
+	if err := entityEvent(ctx, tx, "task.created", t.ProjectID, t.ID, t); err != nil {
+		return t, err
+	}
+	if err := replaceTasks(ctx, tx, t, replaced, in.Actor, in.CancelAllowed); err != nil {
+		return t, err
+	}
+	if in.Ready {
+		if err := addTrigger(ctx, tx, &t, "created_ready", hasAuthorityTx(ctx, tx, t, in.Actor), in.Actor, "", "created ready"); err != nil {
 			return t, err
 		}
-		if err := dependencies(ctx, tx, t); err != nil {
-			return t, err
-		}
-		if err := entityEvent(ctx, tx, "task.created", t.ProjectID, t.ID, t); err != nil {
-			return t, err
-		}
-		if err := replaceTasks(ctx, tx, t, replaced, in.Actor, in.CancelAllowed); err != nil {
-			return t, err
-		}
-		if in.Ready {
-			if err := addTrigger(ctx, tx, &t, "created_ready", hasAuthorityTx(ctx, tx, t, in.Actor), in.Actor, "", "created ready"); err != nil {
-				return t, err
-			}
-		}
-		return t, warnDuplicates(ctx, tx, &t)
-	})
+	}
+	return t, warnDuplicates(ctx, tx, &t)
 }
 
 // warnDuplicates sets the duplicate warnings of a create or update answer (a warning never refuses the change).

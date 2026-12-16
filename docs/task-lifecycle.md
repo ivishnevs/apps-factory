@@ -259,6 +259,12 @@ interruption; the task is CANCELLED whatever outcome the stopped run then report
 run keeps it until it is released, also when cancellation was requested. Calling runs cancel for a task-linked run also
 updates its task. A completion racing a cancellation leaves the task CANCELLED, not accepted.
 
+## Recurring tasks
+
+A schedule creates a READY task for an agent at every occurrence of its recurrence (daily, weekly or every N hours on
+the company time zone's wall clock), one task per occurrence (`request_id` `sched:<schedule>:<occurrence>`), at most one
+after downtime, never held back by an earlier open occurrence. See [schedules.md](schedules.md).
+
 ## Versions and idempotency
 
 Updates/actions/submit/review require the current task version; stale versions return 409.

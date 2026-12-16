@@ -39,7 +39,7 @@ func main() {
 func run() error {
 	args := os.Args[1:]
 	if len(args) == 0 {
-		return fmt.Errorf("usage: factory " + uiUsage + " | " + webUsage + " | projects/tasks (see README) | status [PROJECT] | watch [PROJECT] [--attention] | log TASK | show TASK (--json) | pause|resume --all|--project P|--agent A|--quota-key K|--node N [REASON] (scopes; one task: tasks pause|resume ID VERSION) | pauses | stop [REASON] | start | pending | comment TASK TEXT [--urgent] | run|retry TASK | costs [--task T|--agent A|--day|--model] [--since 24h] | telegram bind | escalations [--all] | direct TASK TEXT [--urgent] | abandon-branch TASK | rules company|PROJECT [TEXT|-] | time-zone [ZONE] | answer MSG TEXT|OPTION | approve|reject ID REASON | serve | config validate [--company C] | mcp (owner MCP server on stdio) | doctor --company [--since 24h] [--json] | agents list | catalog [history|get|put|rm|validate|rollback|pull DIR|push DIR] | companies list|create ID TEMPLATE [NAME]|plan ID free|pro|unlimited | templates | owner-tokens list|create NAME|revoke ID | doctor | runs list | runs get ID | runs events ID | runs cancel ID | runs create PROJECT AGENT ABS_WORKSPACE PROMPT [SESSION_ID] | runs resolve ID continue|retry|cancel EVIDENCE | " + nodesUsage)
+		return fmt.Errorf("usage: factory " + uiUsage + " | " + webUsage + " | projects/tasks (see README) | " + schedulesUsage + " | status [PROJECT] | watch [PROJECT] [--attention] | log TASK | show TASK (--json) | pause|resume --all|--project P|--agent A|--quota-key K|--node N [REASON] (scopes; one task: tasks pause|resume ID VERSION) | pauses | stop [REASON] | start | pending | comment TASK TEXT [--urgent] | run|retry TASK | costs [--task T|--agent A|--day|--model] [--since 24h] | telegram bind | escalations [--all] | direct TASK TEXT [--urgent] | abandon-branch TASK | rules company|PROJECT [TEXT|-] | time-zone [ZONE] | answer MSG TEXT|OPTION | approve|reject ID REASON | serve | config validate [--company C] | mcp (owner MCP server on stdio) | doctor --company [--since 24h] [--json] | agents list | catalog [history|get|put|rm|validate|rollback|pull DIR|push DIR] | companies list|create ID TEMPLATE [NAME]|plan ID free|pro|unlimited | templates | owner-tokens list|create NAME|revoke ID | doctor | runs list | runs get ID | runs events ID | runs cancel ID | runs create PROJECT AGENT ABS_WORKSPACE PROMPT [SESSION_ID] | runs resolve ID continue|retry|cancel EVIDENCE | " + nodesUsage)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -139,6 +139,9 @@ func run() error {
 	}
 	if args[0] == "projects" || args[0] == "tasks" {
 		return engineCommand(ctx, api, args)
+	}
+	if args[0] == "schedules" {
+		return schedulesCommand(ctx, api, args)
 	}
 	if args[0] == "skills" {
 		if len(args) < 3 {

@@ -77,14 +77,14 @@ func feedRow(e protocol.Envelope, project, id string, state map[string]json.RawM
 }
 
 // AttentionKinds always need the owner (waits-events-cost-cli D2): node trouble, an unusable driver, a
-// paused quota key, a stall alert, an approval request, an unmerged branch. Conditional rules stay with
-// their cause: questions and escalations routed to the owner, node.offline after OfflineAttention, reports
+// paused quota key, a stall alert, an approval request, an unmerged branch, a schedule that skipped an occurrence
+// (recurring-tasks). Conditional rules stay with their cause: questions and escalations routed to the owner, node.offline after OfflineAttention, reports
 // with needs_owner_action, owner pauses, parks waiting on the owner.
 var AttentionKinds = map[string]bool{
 	"node.low_disk": true, "node.disk_critical": true, "node.restart_loop": true, "node.check_failed": true,
 	"node.heartbeat_stalled": true, "node.clock_skew": true, "driver_unsupported": true, "quota.paused": true,
 	"task.alert.no_progress": true, "task.alert.idle": true, "task.alert.sweep_failed": true, "approval.requested": true, "task.unmerged_branch": true,
-	"node.worktree_stuck": true,
+	"node.worktree_stuck": true, "schedule.skipped": true,
 }
 
 // feed records a feed row in the caller's transaction.

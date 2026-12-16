@@ -86,19 +86,28 @@ func (s *Store) CompanyTimeZone(ctx context.Context, company string) (string, er
 	return zone, err
 }
 
-// SetCompanyTimeZone sets the company's time zone, the day of the daily budget.
+// SetCompanyTimeZone sets the company's time zone: the day of the daily budget and the wall clock of schedules.
 func (s *Store) SetCompanyTimeZone(ctx context.Context, company, zone string) error {
 	if _, err := time.LoadLocation(zone); err != nil || zone == "" || zone == "Local" {
 		return inputError("time_zone must be an IANA time zone name such as Europe/Berlin or UTC")
 	}
-	res, err := s.DB.ExecContext(ctx, "UPDATE companies SET time_zone=? WHERE id=?", zone, company)
+	tx, err := s.begin(ctx, company)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, "UPDATE companies SET time_zone=? WHERE id=?", zone, company)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
 		return ErrNotFound
 	}
-	return nil
+	// Schedules fire on the company's wall clock (recurring-tasks): their next occurrences move with the zone.
+	if err = rescheduleTx(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // NoProgress lists the open tasks whose runs have made no progress (D2) since before the given time: the

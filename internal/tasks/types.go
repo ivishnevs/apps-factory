@@ -156,6 +156,8 @@ type Task struct {
 	// OriginTask and OriginRun record the run that created this task through Factory MCP.
 	OriginTask string `json:"origin_task,omitempty"`
 	OriginRun  string `json:"origin_run,omitempty"`
+	// Scheduled records the schedule occurrence that created this task (recurring-tasks).
+	Scheduled *Scheduled `json:"scheduled,omitempty"`
 	// Deduplicated is set only on a create response that returned an existing open task.
 	Deduplicated bool `json:"deduplicated,omitempty"`
 	// Automatic retry (reliable-recovery D2): attempt outcomes in a row without progress for the
@@ -347,6 +349,8 @@ type Create struct {
 	OriginTask string            `json:"-"`
 	OriginRun  string            `json:"-"`
 	Roles      map[string]string `json:"-"` // agent name → role, from the Core catalog
+	// Scheduled is the schedule occurrence creating the task (recurring-tasks); only Core's schedule firing sets it.
+	Scheduled *Scheduled `json:"-"`
 	// CancelAllowed: the actor's policy allows factory.task.cancel (replaces cancels only then).
 	CancelAllowed bool `json:"-"`
 }

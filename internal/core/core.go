@@ -129,6 +129,7 @@ func (c *Core) Handler() http.Handler {
 	c.configRoutes(m)
 	c.nodeKeyRoutes(m)
 	c.taskRoutes(m)
+	c.scheduleRoutes(m)
 	c.messageRoutes(m)
 	c.topicRoutes(m)
 	c.approvalRoutes(m)
@@ -457,13 +458,19 @@ func (c *Core) run(ctx context.Context) error {
 const tickInterval = time.Second
 
 // maintain is one Core tick: observe continuity first, so leases are judged against a
-// window that restarted if the host slept, then expire, schedule and dispatch.
+// window that restarted if the host slept, then expire, create the due recurring tasks, schedule and dispatch.
 func (c *Core) maintain(ctx context.Context) error {
 	if c.Store.Continuity != nil {
 		c.Store.Continuity.Observe(c.Store.Now())
 	}
 	for _, company := range c.companies() {
 		if err := c.isolate(ctx, company, "expiry", c.maintainCompany(ctx, company)); err != nil {
+			return err
+		}
+	}
+	// Recurring tasks (recurring-tasks): the occurrences due now become READY tasks before this tick dispatches.
+	for _, company := range c.companies() {
+		if err := c.isolate(ctx, company, "schedules", c.fireSchedules(ctx, company)); err != nil {
 			return err
 		}
 	}
