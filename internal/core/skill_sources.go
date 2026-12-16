@@ -246,7 +246,7 @@ func (c *Core) syncSource(ctx context.Context, company string, src storage.Skill
 	case src.Kind != storage.SkillSourceGit:
 		return fmt.Errorf("%w: only git sources sync; upload again to update an uploaded one", storage.ErrInput)
 	case src.Access == "node":
-		if _, err := c.Store.CreateSyncJob(ctx, company, src.ID); errors.Is(err, storage.ErrNotFound) {
+		if _, err := c.Store.CreateSyncJob(ctx, company, src.ID, ""); errors.Is(err, storage.ErrNotFound) {
 			return c.Store.SetSkillSourceStatus(ctx, company, src.ID, "waiting_for_node", "no online node of the company to fetch it")
 		} else if err != nil {
 			return err
@@ -380,6 +380,28 @@ func (c *Core) uploadSource(ctx context.Context, company string, w http.Response
 	return c.Store.SkillSource(ctx, company, id)
 }
 
+// syncFetchFailed records that job's node could not fetch the source (its git access does not reach the
+// repository, the network failed) and hands the round to another online node of the company that has not tried it
+// (skill-sync-node-fallback): nodes are people's or customers' machines with different git credentials. The source
+// fails only when no online node is left, naming each node's error.
+func (c *Core) syncFetchFailed(ctx context.Context, company, source string, job storage.SyncJob, why string) error {
+	if err := c.Store.FinishSyncJob(ctx, company, job.ID, "failed", why); err != nil {
+		return err
+	}
+	failures, err := c.Store.SyncRoundFailures(ctx, company, job.Round)
+	if err != nil {
+		return err
+	}
+	next, err := c.Store.CreateSyncJob(ctx, company, source, job.Round)
+	switch {
+	case errors.Is(err, storage.ErrNotFound):
+		return c.Store.SetSkillSourceStatus(ctx, company, source, "failed", "no online node could fetch it: "+strings.Join(failures, "; "))
+	case err != nil:
+		return err
+	}
+	return c.Store.SetSkillSourceStatus(ctx, company, source, "syncing", strings.Join(failures, "; ")+"; trying node "+next.NodeName)
+}
+
 // syncJobResult takes a node's upload of a private source's tree (raw tar, ?commit=) or its failure (?error=).
 func (c *Core) syncJobResult(w http.ResponseWriter, r *http.Request) {
 	company := c.companyFrom(r)
@@ -401,8 +423,7 @@ func (c *Core) syncJobResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if why := r.URL.Query().Get("error"); why != "" {
-		_ = c.Store.FinishSyncJob(r.Context(), company, job.ID, "failed", why)
-		reply(w, map[string]bool{"ok": true}, c.Store.SetSkillSourceStatus(r.Context(), company, src.ID, "failed", "node "+node+": "+why))
+		reply(w, map[string]bool{"ok": true}, c.syncFetchFailed(r.Context(), company, src.ID, job, why))
 		return
 	}
 	dir, err := os.MkdirTemp("", "factory-skill-sync-")

@@ -295,7 +295,8 @@ func has(xs []string, s string) bool {
 }
 
 // SyncJob is a private source's sync a node of the company performs (D3): it fetches with its own git access and
-// uploads the tree.
+// uploads the tree. The jobs of one sync form a round (skill-sync-node-fallback): a node that cannot fetch the
+// source hands the round to another online node that has not tried it yet.
 type SyncJob struct {
 	ID     string `json:"id"`
 	Source string `json:"source"`
@@ -303,28 +304,62 @@ type SyncJob struct {
 	Ref    string `json:"ref,omitempty"`
 	Node   string `json:"-"`
 	Status string `json:"-"`
+	Round  string `json:"-"`
+	// NodeName is the node's name when the job was created (for messages).
+	NodeName string `json:"-"`
 }
 
-// CreateSyncJob asks an online node of company to sync source: ErrNotFound when none is online (the source waits).
-func (s *Store) CreateSyncJob(ctx context.Context, company, source string) (SyncJob, error) {
+// CreateSyncJob asks an online node of company to sync source: ErrNotFound when no online node is left (none online,
+// or every online node already tried this round). An empty round starts a new one. Nodes that fetched the source
+// before come first, then the most recently seen.
+func (s *Store) CreateSyncJob(ctx context.Context, company, source, round string) (SyncJob, error) {
 	var job SyncJob
-	var node string
-	err := s.DB.QueryRowContext(ctx, "SELECT id FROM nodes WHERE company_id=? AND online=1 ORDER BY last_seen DESC LIMIT 1", company).Scan(&node)
+	var node, name string
+	err := s.DB.QueryRowContext(ctx, `SELECT n.id,n.name FROM nodes n WHERE n.company_id=? AND n.online=1
+ AND NOT EXISTS (SELECT 1 FROM skill_sync_jobs r WHERE r.company_id=n.company_id AND r.round_id=? AND r.round_id<>'' AND r.node_id=n.id)
+ ORDER BY EXISTS (SELECT 1 FROM skill_sync_jobs d WHERE d.company_id=n.company_id AND d.source_id=? AND d.node_id=n.id AND d.status='done') DESC,
+ n.last_seen DESC, n.id LIMIT 1`, company, round, source).Scan(&node, &name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return job, ErrNotFound
 	}
 	if err != nil {
 		return job, err
 	}
-	job = SyncJob{ID: protocol.ID(), Source: source, Node: node, Status: "pending"}
+	job = SyncJob{ID: protocol.ID(), Source: source, Node: node, Status: "pending", Round: round, NodeName: name}
+	if job.NodeName == "" {
+		job.NodeName = node
+	}
+	if job.Round == "" {
+		job.Round = job.ID
+	}
 	now := s.Now().Unix()
-	if _, err = s.DB.ExecContext(ctx, "INSERT INTO skill_sync_jobs(company_id,id,source_id,node_id,status,created_at,updated_at) VALUES(?,?,?,?,'pending',?,?)", company, job.ID, source, node, now, now); err != nil {
+	if _, err = s.DB.ExecContext(ctx, "INSERT INTO skill_sync_jobs(company_id,id,source_id,node_id,status,round_id,created_at,updated_at) VALUES(?,?,?,?,'pending',?,?,?)", company, job.ID, source, node, job.Round, now, now); err != nil {
 		return job, err
 	}
 	if s.Wake != nil {
 		s.Wake(company) // the node's waiting poll answers the job
 	}
 	return job, nil
+}
+
+// SyncRoundFailures lists the failed jobs of a round as "node name: error", oldest first.
+func (s *Store) SyncRoundFailures(ctx context.Context, company, round string) ([]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT COALESCE(NULLIF(n.name,''),j.node_id),j.error FROM skill_sync_jobs j
+ LEFT JOIN nodes n ON n.company_id=j.company_id AND n.id=j.node_id
+ WHERE j.company_id=? AND j.round_id=? AND j.status='failed' ORDER BY j.created_at,j.id`, company, round)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var name, why string
+		if err = rows.Scan(&name, &why); err != nil {
+			return nil, err
+		}
+		out = append(out, name+": "+why)
+	}
+	return out, rows.Err()
 }
 
 // NodeSyncJobs are the pending sync jobs of node with their source's URL and ref.
@@ -349,7 +384,7 @@ func (s *Store) NodeSyncJobs(ctx context.Context, company, node string) ([]SyncJ
 // SyncJobOf reads node's job; another node's or an unknown job is ErrNotFound.
 func (s *Store) SyncJobOf(ctx context.Context, company, node, id string) (SyncJob, error) {
 	var j SyncJob
-	err := s.DB.QueryRowContext(ctx, "SELECT id,source_id,node_id,status FROM skill_sync_jobs WHERE company_id=? AND id=? AND node_id=?", company, id, node).Scan(&j.ID, &j.Source, &j.Node, &j.Status)
+	err := s.DB.QueryRowContext(ctx, "SELECT id,source_id,node_id,status,round_id FROM skill_sync_jobs WHERE company_id=? AND id=? AND node_id=?", company, id, node).Scan(&j.ID, &j.Source, &j.Node, &j.Status, &j.Round)
 	if errors.Is(err, sql.ErrNoRows) {
 		return j, ErrNotFound
 	}

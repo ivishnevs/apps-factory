@@ -35,6 +35,10 @@ An owner or admin SHALL be able to add a skill source once per company: a public
 - **WHEN** a private source is synced and no node of the company is online
 - **THEN** the sync SHALL wait and the source SHALL show that it needs an online node
 
+#### Scenario: A node cannot fetch it
+- **WHEN** the node asked to fetch a private source reports that it cannot (its git access does not reach the repository, the network failed)
+- **THEN** Core SHALL hand the same sync to another online node of the company that has not tried it, and the source SHALL fail only when every online node failed, naming each node's error; the next sync SHALL start with a node that fetched the source before
+
 ### Requirement: Deterministic indexing
 Indexing SHALL discover skills by the first matching layout: `.claude-plugin/marketplace.json`, then `skills/*/SKILL.md`, `.claude/skills/*/SKILL.md`, `.agents/skills/*/SKILL.md`, then a root `SKILL.md`. Each skill SHALL be validated against the Agent Skills format and the size limits; invalid skills SHALL be reported individually and the others indexed. Indexing the same tree twice SHALL give the same names and hashes.
 

@@ -13,7 +13,10 @@ at Core start as source `factory`. A company adds its own sources once, on the S
 - **git, public** (`access: public`): Core fetches it, https only, public addresses only (checked when connecting),
   shallow, no submodules, LFS or hooks, within 2 minutes and 64 MiB;
 - **git, private** (`access: node`): an online node of the company fetches it with its own git access (as it clones
-  project repositories) and uploads the tree; without an online node the source shows `waiting_for_node`. Core keeps
+  project repositories) and uploads the tree; without an online node the source shows `waiting_for_node`. Nodes have
+  different git credentials: a node that cannot fetch it hands the sync to the next online node that has not tried
+  (the source shows `syncing` with the failures so far), and the source fails only when every online node failed,
+  naming each; a node that fetched it before is asked first next time (skill-sync-node-fallback). Core keeps
   no git credentials;
 - **upload**: an archive (zip, tar.gz) or a folder; uploading again updates it.
 

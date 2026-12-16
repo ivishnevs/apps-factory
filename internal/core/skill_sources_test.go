@@ -290,3 +290,121 @@ func TestSkillSources(t *testing.T) {
 	}
 	_ = http.StatusOK
 }
+
+// TestPrivateSourceNodeFallback (skill-sync-node-fallback): a node whose git access does not reach a private source
+// hands the sync to the next online node that has not tried it; the source fails only when every online node
+// failed, naming each; the next sync starts with the node that fetched the source before.
+func TestPrivateSourceNodeFallback(t *testing.T) {
+	s, err := storage.Open(storagetest.URL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.DB.Close() })
+	ctx := context.Background()
+	c := &Core{Store: s, Root: "../..", Token: "owner"}
+	c.Handler()
+	if err = c.LoadCatalogs(ctx); err != nil {
+		t.Fatal(err)
+	}
+	co := storage.DefaultCompany
+	do := func(method, path string, body any) (int, string) {
+		t.Helper()
+		return call(t, c, method, path, c.Token, body)
+	}
+	nodes := map[string]testnode.Node{}
+	for i := 0; i < 3; i++ {
+		n := testnode.Enroll(t, s, co)
+		if code, out := signedCall(t, c, n, "POST", "/nodes/register", registration(n.ID, 1)); code != 200 {
+			t.Fatal(code, out)
+		}
+		nodes[n.ID] = n
+	}
+	// job returns the one node holding a pending job of the source, and that job.
+	job := func() (testnode.Node, storage.SyncJob) {
+		t.Helper()
+		var held []string
+		var found storage.SyncJob
+		var holder testnode.Node
+		for id, n := range nodes {
+			work, err := s.NodeWork(ctx, co, id, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, j := range work.SyncJobs {
+				held, found, holder = append(held, id), j, n
+			}
+		}
+		if len(held) != 1 {
+			t.Fatalf("pending jobs on %v, want exactly one node", held)
+		}
+		return holder, found
+	}
+	answer := func(n testnode.Node, j storage.SyncJob, query string, body []byte) {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/skills/sync-jobs/"+j.ID+"?"+query, bytes.NewReader(body))
+		n.Sign(t, s, r, body)
+		w := httptest.NewRecorder()
+		c.Handler().ServeHTTP(w, r)
+		if w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	source := func() storage.SkillSource {
+		t.Helper()
+		src, err := s.SkillSource(ctx, co, "private")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return src
+	}
+
+	if code, out := do("POST", "/skills/sources", SourceCreate{ID: "private", URL: "https://example.test/acme/private.git", Access: "node"}); code != 200 || !strings.Contains(out, `"status":"syncing"`) {
+		t.Fatal(code, out)
+	}
+	// Every node fails: each one is tried once, then the source fails naming all three.
+	tried := map[string]bool{}
+	for i := 0; i < 3; i++ {
+		n, j := job()
+		if tried[n.ID] {
+			t.Fatalf("node %s asked twice in one round", n.ID)
+		}
+		tried[n.ID] = true
+		answer(n, j, "error=remote:+Write+access+to+repository+not+granted", nil)
+		if src := source(); i < 2 && (src.Status != "syncing" || !strings.Contains(src.Error, "trying node")) {
+			t.Fatalf("after %d failures: %+v", i+1, src)
+		}
+	}
+	if src := source(); src.Status != "failed" || !strings.Contains(src.Error, "no online node could fetch it") || strings.Count(src.Error, "not granted") != 3 {
+		t.Fatalf("%+v", src)
+	}
+
+	// A new sync: the first node fails, the second fetches it.
+	if code, out := do("POST", "/skills/sources/private/sync", nil); code != 200 {
+		t.Fatal(code, out)
+	}
+	n, j := job()
+	answer(n, j, "error=no+access", nil)
+	tree := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(tree, "skills", "secret-sauce"), 0o755)
+	_ = os.WriteFile(filepath.Join(tree, "skills", "secret-sauce", "SKILL.md"), []byte("---\nname: secret-sauce\ndescription: Private\n---\nprivate\n"), 0o644)
+	packed, err := skills.PackTree(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good, j := job()
+	if good.ID == n.ID {
+		t.Fatal("the failed node was asked again")
+	}
+	answer(good, j, "commit=abc123", packed)
+	if src := source(); src.Status != "ok" || src.Commit != "abc123" || src.Skills != 1 {
+		t.Fatalf("%+v", src)
+	}
+
+	// The next sync goes to the node that fetched it.
+	if code, out := do("POST", "/skills/sources/private/sync", nil); code != 200 {
+		t.Fatal(code, out)
+	}
+	if again, _ := job(); again.ID != good.ID {
+		t.Fatalf("next sync went to %s, want %s that fetched it before", again.ID, good.ID)
+	}
+}
