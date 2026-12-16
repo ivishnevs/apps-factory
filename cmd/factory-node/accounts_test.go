@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -100,22 +101,26 @@ func TestAccountsAcceptFlagOrder(t *testing.T) {
 	}
 }
 
-// TestLoginClaudeExitAfterLogin: Claude Code exiting non-zero after /login (a declined folder trust question) still
-// records the node's directory when `claude auth status` there shows the subscription login; without that login,
-// or with only a token from the environment, the login fails and node.yaml stays as it is.
+// TestLoginClaudeExitAfterLogin: whatever Claude Code's exit status after the login (non-zero after a declined
+// question, zero without saving anything), the node's directory is recorded only when `claude auth status` there
+// shows the subscription login; without it, or with only a token from the environment, the login fails and
+// node.yaml stays as it is.
 func TestLoginClaudeExitAfterLogin(t *testing.T) {
 	for _, c := range []struct {
 		name, status string
+		loginExit    int
 		ok           bool
 	}{
-		{"saved", `{"loggedIn": true, "authMethod": "claude.ai", "subscriptionType": "max"}`, true},
-		{"none", `{"loggedIn": false, "authMethod": "none"}`, false},
-		{"env token", `{"loggedIn": true, "authMethod": "oauth_token"}`, false},
+		{"saved, exit 1", `{"loggedIn": true, "authMethod": "claude.ai", "subscriptionType": "max"}`, 1, true},
+		{"saved, exit 0", `{"loggedIn": true, "authMethod": "claude.ai", "subscriptionType": "max"}`, 0, true},
+		{"none, exit 1", `{"loggedIn": false, "authMethod": "none"}`, 1, false},
+		{"none, exit 0", `{"loggedIn": false, "authMethod": "none"}`, 0, false},
+		{"env token", `{"loggedIn": true, "authMethod": "oauth_token"}`, 0, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
 			bin := filepath.Join(dir, "claude")
-			script := "#!/bin/sh\nif [ \"$1\" = auth ]; then echo '" + c.status + "'; exit 0; fi\nexit 1\n"
+			script := "#!/bin/sh\nif [ \"$1 $2\" = 'auth status' ]; then echo '" + c.status + "'; exit 0; fi\nexit " + strconv.Itoa(c.loginExit) + "\n"
 			if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -129,6 +134,58 @@ func TestLoginClaudeExitAfterLogin(t *testing.T) {
 			saved := strings.Contains(string(b), `config_dir: "`+filepath.Join(dir, "runtimes", "claude")+`"`)
 			if c.ok != (code == 0 && err == nil) || c.ok != saved {
 				t.Fatalf("code %d err %v node.yaml %s", code, err, b)
+			}
+		})
+	}
+}
+
+// TestLoginClaudeHeadless: the node logs Claude in with `claude auth login --claudeai` (a link and a code read line
+// by line, which works over ssh), after setting aside a credentials file whose login no longer works; a working
+// login is left in place.
+func TestLoginClaudeHeadless(t *testing.T) {
+	for _, alive := range []bool{false, true} {
+		t.Run(map[bool]string{false: "dead login set aside", true: "working login kept"}[alive], func(t *testing.T) {
+			dir := t.TempDir()
+			bin := filepath.Join(dir, "claude")
+			script := `#!/bin/sh
+D="$CLAUDE_CONFIG_DIR"
+echo "$@" >> "$D/../args.log"
+if [ "$1 $2" = "auth status" ]; then
+  if [ -f "$D/.alive" ]; then echo '{"loggedIn": true, "authMethod": "claude.ai"}'; else echo '{"loggedIn": false, "authMethod": "none"}'; fi
+  exit 0
+fi
+if [ "$1 $2 $3" = "auth login --claudeai" ]; then touch "$D/.alive"; echo new > "$D/.credentials.json"; exit 0; fi
+exit 1
+`
+			if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			cdir := filepath.Join(dir, "runtimes", "claude")
+			_ = os.MkdirAll(cdir, 0o700)
+			_ = os.WriteFile(filepath.Join(cdir, ".credentials.json"), []byte("old"), 0o600)
+			if alive {
+				_ = os.WriteFile(filepath.Join(cdir, ".alive"), nil, 0o600)
+			}
+			cfg := filepath.Join(dir, "node.yaml")
+			in := "name: \"n\"\nstate_dir: \"" + filepath.Join(dir, "state") + "\"\ndrivers:\n  claude: {enabled: true, executable: \"" + bin + "\"}\n"
+			if err := os.WriteFile(cfg, []byte(in), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if code, err := runtimeLogin("claude", []string{"-config", cfg}); code != 0 || err != nil {
+				t.Fatal(code, err)
+			}
+			log, _ := os.ReadFile(filepath.Join(dir, "runtimes", "args.log"))
+			if !strings.Contains(string(log), "auth login --claudeai") || strings.Contains(string(log), "/login") {
+				t.Fatalf("calls: %s", log)
+			}
+			dead, _ := filepath.Glob(filepath.Join(cdir, ".credentials.json.dead-*"))
+			if alive != (len(dead) == 0) {
+				t.Fatalf("alive %v, set aside %v", alive, dead)
+			}
+			if !alive {
+				if b, _ := os.ReadFile(dead[0]); string(b) != "old" {
+					t.Fatalf("set-aside file holds %q", b)
+				}
 			}
 		})
 	}

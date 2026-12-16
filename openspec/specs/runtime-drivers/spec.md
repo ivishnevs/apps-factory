@@ -112,6 +112,12 @@ does not change the account the agents use.
 - **WHEN** the person logs their own Claude Code in to a work subscription
 - **THEN** the node's runs SHALL keep using the account the node was logged in with
 
+#### Scenario: Logging a server node in over ssh
+- **WHEN** the person runs `factory-node login claude` on a node reached over ssh without a full terminal, and the
+  node's directory holds a credentials file whose login no longer works
+- **THEN** the node SHALL set that file aside under a new name, run a login that prints a link and reads the code
+  line by line, and record the directory only when the node's runtime then reports a subscription login
+
 ### Requirement: Account change stops the runtime
 A node SHALL record which account each runtime uses (plan, organisation, a hash of the email) and check it before
 each run. A different account or a logout SHALL pause that runtime on the node, keep its runs queued, and tell the

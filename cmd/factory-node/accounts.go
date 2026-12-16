@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"appfactory/internal/node"
 )
@@ -42,7 +43,7 @@ func runtimeLogin(runtime string, args []string) (int, error) {
 	switch runtime {
 	case "claude":
 		if *deviceAuth || *copyCurrent {
-			return 2, errors.New("-device-auth and -copy-current are for codex: Claude Code's /login already prints a link and asks for the code")
+			return 2, errors.New("-device-auth and -copy-current are for codex: Claude Code's login already prints a link and asks for the code")
 		}
 		dir, key = node.ExpandHome(c.Drivers.Claude.ConfigDir), "config_dir"
 		if dir == "" {
@@ -52,8 +53,15 @@ func runtimeLogin(runtime string, args []string) (int, error) {
 		if bin == "" {
 			bin = claudeBinary(c)
 		}
-		cmd = exec.Command(bin, "/login")
+		// `claude auth login` prints the link and reads the code line by line: it works over ssh and in any terminal,
+		// where the full-screen /login of an interactive session can stay blank (no TERM, an IAP tunnel).
+		cmd = exec.Command(bin, "auth", "login", "--claudeai")
 		cmd.Env = append(os.Environ(), "CLAUDE_CONFIG_DIR="+dir)
+		if moved, err := setAsideDeadClaudeLogin(bin, dir); err != nil {
+			return 1, err
+		} else if moved != "" {
+			fmt.Printf("The node's previous Claude login is no longer valid; kept as %s.\n", moved)
+		}
 	case "codex":
 		dir, key = node.ExpandHome(c.Drivers.Codex.Home), "home"
 		if dir == "" {
@@ -86,13 +94,18 @@ func runtimeLogin(runtime string, args []string) (int, error) {
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	fmt.Printf("Logging the node's %s in (its own login in %s; your own terminal login stays as it is).\n", runtime, dir)
-	if err := cmd.Run(); err != nil {
-		// Claude Code goes on after /login (onboarding, the folder trust question) and exits non-zero when one of
-		// those is declined: the login it saved in dir still counts.
-		if runtime != "claude" || !claudeLoggedIn(cmd.Path, dir) {
-			return 1, fmt.Errorf("%s login: %w", runtime, err)
+	err = cmd.Run()
+	switch {
+	case runtime == "claude" && !claudeLoggedIn(cmd.Path, dir):
+		// Only the subscription login saved in dir counts, whatever Claude Code's exit status.
+		if err == nil {
+			err = errors.New("no subscription login was saved")
 		}
+		return 1, fmt.Errorf("claude login: %w", err)
+	case runtime == "claude" && err != nil:
 		fmt.Printf("Claude Code exited (%v) after the login; the login is saved in %s.\n", err, dir)
+	case err != nil:
+		return 1, fmt.Errorf("%s login: %w", runtime, err)
 	}
 	if err := setDriverKey(cfgPath, runtime, key, dir); err != nil {
 		return 1, fmt.Errorf("logged in, but node.yaml was not updated (set drivers.%s.%s: %q yourself): %w", runtime, key, dir, err)
@@ -100,6 +113,21 @@ func runtimeLogin(runtime string, args []string) (int, error) {
 	_ = node.AcceptAccount(node.AccountsDir(c.StateDir), runtime) // the new login is the account to remember
 	fmt.Printf("node.yaml: drivers.%s.%s = %s. Restart the node to use it (launchctl kickstart -k gui/$(id -u)/com.appfactory.node, or systemctl --user restart factory-node).\n", runtime, key, dir)
 	return 0, nil
+}
+
+// setAsideDeadClaudeLogin renames dir's .credentials.json when Claude Code there is not logged in with it (a revoked
+// or expired login: Claude Code empties the token but keeps the file, and a login over it can hang). It returns the
+// new name, or "" when there is no file or the login in it still works.
+func setAsideDeadClaudeLogin(bin, dir string) (string, error) {
+	creds := filepath.Join(dir, ".credentials.json")
+	if !fileExists(creds) || claudeLoggedIn(bin, dir) {
+		return "", nil
+	}
+	moved := fmt.Sprintf("%s.dead-%d", creds, time.Now().Unix())
+	if err := os.Rename(creds, moved); err != nil {
+		return "", fmt.Errorf("set aside the invalid Claude login %s: %w", creds, err)
+	}
+	return moved, nil
 }
 
 // claudeLoggedIn reports whether Claude Code in dir has the subscription login /login saves (`claude auth status`:

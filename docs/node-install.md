@@ -238,16 +238,19 @@ By default a node's agents use the machine user's own Claude Code and Codex logi
 (`claude.login`, `codex.login`). Give the node its own logins once:
 
 ```sh
-factory-node login claude            # Claude Code's /login against ~/.app-factory/runtimes/claude
+factory-node login claude            # claude auth login --claudeai against ~/.app-factory/runtimes/claude
 factory-node login codex             # codex login against ~/.app-factory/runtimes/codex
 factory-node login codex -copy-current   # or start from this user's current Codex login
 factory-node login codex -device-auth    # on a server without a browser: a link and a code for any browser
 ```
 
 Each writes `drivers.claude.config_dir` / `drivers.codex.home` to `node.yaml` (passed to every run as
-`CLAUDE_CONFIG_DIR` / `CODEX_HOME`); restart the node to use them. Claude Code may exit with an error after `/login` (a declined
-folder trust question): the login still counts when `claude auth status` in the node's directory shows the
-subscription login (`authMethod` `claude.ai`); a token from the environment does not. To move the node to another account (another
+`CLAUDE_CONFIG_DIR` / `CODEX_HOME`); restart the node to use them. The Claude login prints a link and reads
+the code line by line, so it works over ssh (an IAP tunnel, no `TERM`), where Claude Code's full-screen `/login` can stay
+blank. A `.credentials.json` whose login no longer works (revoked or expired: Claude Code empties the token and keeps
+the file) is first set aside as `.credentials.json.dead-<time>`. Whatever Claude Code's exit status, the login counts
+only when `claude auth status` in the node's directory shows the subscription login (`authMethod` `claude.ai`); a
+token from the environment does not. To move the node to another account (another
 subscription, say after a limit), run the same `factory-node login claude|codex` again: it logs in into the same
 directory, keeps `node.yaml`, records the new account as accepted, and asks for the restart.
 
