@@ -1,8 +1,8 @@
 # Claude runtime — Go driver and Agent SDK shim
 
 Claude runs inside the node (`factory-node run`) as the Go driver `internal/driver/claude` (runtime-drivers D3),
-which starts one per-run shim, `workers/claude/dist/src/shim.js`, built on `@anthropic-ai/claude-agent-sdk` 0.3.284
-(bundled Claude Code 2.1.284). The SDK is pinned exactly in `package-lock.json`; upgrading requires rerunning
+which starts one per-run shim, `workers/claude/dist/src/shim.js`, built on `@anthropic-ai/claude-agent-sdk` 0.3.354
+(bundled Claude Code 2.1.354). The SDK is pinned exactly in `package-lock.json`; upgrading requires rerunning
 `npm test` and the live checks below. The SDK owns the agent loop; the shim owns the startup gate, event
 normalization and the hooks; the node's executor (`internal/worker`, shared with Codex) owns claim, lease,
 heartbeat, workspace, credential and events. The standalone TypeScript service (`src/main.ts`, `src/worker.ts`,
@@ -129,7 +129,7 @@ empty prompt stream, no model call) and exits 0, or an `error{class}` line and e
 
 Recorded SDK streams live in `internal/driver/claude/testdata`: `<name>.json` (launch line,
 environment, account, MCP status sequence, interrupt point), `<name>.sdk.jsonl` (SDK messages in
-delivery order, shaped on SDK 0.3.284 types) and `<name>.events.jsonl` (expected shim stdout, also
+delivery order, shaped on SDK 0.3.354 types) and `<name>.events.jsonl` (expected shim stdout, also
 usable as fake shim output by Go driver tests). `test/shim.test.ts` replays start, resume, interrupt,
 max turns and rate limit; `UPDATE_TESTDATA=1 npm test` regenerates the `.events.jsonl` files.
 
@@ -165,7 +165,7 @@ command links, `shim.Executable`) becomes `guard_command`; guards without a shim
   are replaced, a project's own skill with the same name refuses the launch.
 - `ResumePolicy` resumes only a session whose prompt this node delivered (`driver.ResumeSameNode`); the
   executor clears `session_id` and prepends the fresh-session note otherwise.
-- `CheckVersion` runs `shim.js --probe` and accepts SDK 0.3.284 with Claude Code 2.1.284.
+- `CheckVersion` runs `shim.js --probe` and accepts SDK 0.3.354 with Claude Code 2.1.354.
 - `Probe` (`factory-node doctor` and the node's periodic driver checks; fields `Host`, `Node`, `Shim`,
   `BinDir`, `Executable`) checks what `Launch` runs: Node 22+ (`claude.node`), the built shim
   (`claude.shim`, default `BinDir/../workers/claude/dist/src/shim.js`) and, through `shim.js --probe` (no
@@ -223,7 +223,7 @@ Progress event data above 256 KiB is replaced with a bounded preview.
 `npm test` (in `workers/claude`) covers the recorded shim streams, the sleep-excluding clock, the startup gate, API-key refusal, MCP readiness, session
 mismatch, cancellation with and without evidence, classification, redaction and env scrubbing with a
 fake `Query`. Verified live on 2026-10-13 (with the since-removed standalone service, which ran the same
-`src/runtime.ts`) against an isolated Core + NATS with Claude Code 2.1.284:
+`src/runtime.ts`) against an isolated Core + NATS with Claude Code 2.1.354:
 direct run COMPLETED, resume of the same session, cross-provider resume rejected (409),
 owner cancellation CANCELLED in ~4s with `terminal_reason: aborted_streaming`, `factory_project_get`
 through Factory MCP with the tool-call audit recorded.

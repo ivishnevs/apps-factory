@@ -33,7 +33,7 @@ Nodes have no token: every request is signed with the node's key (RFC 9421 `Sign
 ```json
 {"node_id": "6f0c…", "name": "mini-1", "epoch": 7, "protocol_version": 2, "slots": 3,
  "drivers": [{"name": "codex", "version": "codex-cli 0.162.1", "ok": true},
-             {"name": "claude", "version": "2.1.284", "ok": false, "check": "auth", "detail": "not logged in"}],
+             {"name": "claude", "version": "2.1.354", "ok": false, "check": "auth", "detail": "not logged in"}],
  "resources": {"simulator": 2, "build": 2}, "labels": ["macos", "xcode"],
  "hooks": "ios", "reason": "start|reregister",
  "version": "2026.11.12.1530+6cfd893", "detected_labels": ["macos", "arm64", "xcode", "ios-sim", "gpu"]}

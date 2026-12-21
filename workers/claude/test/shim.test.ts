@@ -355,12 +355,12 @@ test("probe reports version and account without a prompt", async () => {
   const out = new PassThrough();
   let text = "";
   out.on("data", (d: Buffer) => (text += d.toString()));
-  const ok = await probe({ output: out, env: {}, executable: "/opt/claude", query, version: async () => "2.1.284" });
+  const ok = await probe({ output: out, env: {}, executable: "/opt/claude", query, version: async () => "2.1.354" });
   assert.ok(ok);
   assert.deepEqual(jsonl(text), [
-    { event: "probe", claude_code_version: "2.1.284", sdk_version: sdkVersion(), account: { apiKeySource: "none", subscriptionType: "max" } },
+    { event: "probe", claude_code_version: "2.1.354", sdk_version: sdkVersion(), account: { apiKeySource: "none", subscriptionType: "max" } },
   ]);
-  assert.equal(sdkVersion(), "0.3.284");
+  assert.equal(sdkVersion(), "0.3.354");
   assert.equal(options!.pathToClaudeCodeExecutable, "/opt/claude");
   assert.equal(prompted, false);
 

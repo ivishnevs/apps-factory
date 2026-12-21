@@ -31,8 +31,8 @@ import (
 
 const (
 	DefaultShim         = "workers/claude/dist/src/shim.js"
-	SupportedSDK        = "0.3.284"
-	SupportedClaudeCode = "2.1.284"
+	SupportedSDK        = "0.3.354"
+	SupportedClaudeCode = "2.1.354"
 	// CostSource names the SDK's own cost figures (modelUsage costUSD, total_cost_usd).
 	CostSource = "claude_estimate"
 )

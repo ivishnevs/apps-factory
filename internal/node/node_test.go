@@ -99,7 +99,7 @@ func healthy() *fakeHost {
 			"/usr/bin/codex --version":               {out: "codex-cli 0.162.1\n"},
 			"/usr/bin/codex login status":            {errOut: "Logged in using ChatGPT\n"},
 			"node --version":                         {out: "v22.4.0\n"},
-			claudeProbe:                              {out: probeLine("2.1.284", `{"email":"secret@example.com","subscriptionType":"max","tokenSource":"claude.ai","apiKeySource":"none","apiProvider":"firstParty"}`)},
+			claudeProbe:                              {out: probeLine("2.1.354", `{"email":"secret@example.com","subscriptionType":"max","tokenSource":"claude.ai","apiKeySource":"none","apiProvider":"firstParty"}`)},
 		},
 		free: 100 * GiB,
 	}
@@ -221,17 +221,17 @@ func TestChecks(t *testing.T) {
 		{"old node", "linux", func(f *fakeHost, _ *Doctor) { f.cmds["node --version"] = reply{out: "v20.1.0"} }, "claude.node", Fail, "Node.js 22"},
 		{"claude shim not built", "linux", func(f *fakeHost, _ *Doctor) { delete(f.files, claudeShim) }, "claude.shim", Fail, "make build"},
 		{"claude logged out", "linux", func(f *fakeHost, _ *Doctor) {
-			f.cmds[claudeProbe] = reply{out: probeLine("2.1.284", `{"apiKeySource":"none"}`)}
+			f.cmds[claudeProbe] = reply{out: probeLine("2.1.354", `{"apiKeySource":"none"}`)}
 		}, "claude.auth", Fail, "/login"},
 		{"claude api key refused", "linux", func(f *fakeHost, _ *Doctor) {
-			f.cmds[claudeProbe] = reply{out: probeLine("2.1.284", `{"apiKeySource":"apiKeyHelper"}`)}
+			f.cmds[claudeProbe] = reply{out: probeLine("2.1.354", `{"apiKeySource":"apiKeyHelper"}`)}
 		}, "claude.auth", Fail, "CLAUDE_ALLOW_API_KEY"},
 		{"claude api key allowed", "linux", func(f *fakeHost, _ *Doctor) {
 			f.env["CLAUDE_ALLOW_API_KEY"] = "1"
-			f.cmds[claudeProbe] = reply{out: probeLine("2.1.284", `{"apiKeySource":"apiKeyHelper"}`)}
+			f.cmds[claudeProbe] = reply{out: probeLine("2.1.354", `{"apiKeySource":"apiKeyHelper"}`)}
 		}, "claude.auth", Pass, "apiKeyHelper"},
 		{"claude env api key removed by runs", "linux", func(f *fakeHost, _ *Doctor) {
-			f.cmds[claudeProbe] = reply{out: probeLine("2.1.284", `{"apiKeySource":"ANTHROPIC_API_KEY"}`)}
+			f.cmds[claudeProbe] = reply{out: probeLine("2.1.354", `{"apiKeySource":"ANTHROPIC_API_KEY"}`)}
 		}, "claude.auth", Warn, "runs remove it"},
 		{"claude probe error", "linux", func(f *fakeHost, _ *Doctor) {
 			f.cmds[claudeProbe] = reply{out: `{"event":"error","class":"executable","message":"ENOENT"}` + "\n", err: errors.New("exit 1")}

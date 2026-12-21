@@ -429,11 +429,11 @@ func TestOptions(t *testing.T) {
 
 func TestCheckVersion(t *testing.T) {
 	d, _ := fakeDriver(t, "probe", "")
-	t.Setenv("FACTORY_FAKE_PROBE", `{"event":"probe","claude_code_version":"2.1.284","sdk_version":"0.3.284","account":{"apiKeySource":"none"}}`)
-	if v, err := d.CheckVersion(context.Background()); err != nil || v != "claude-agent-sdk 0.3.284 (Claude Code 2.1.284)" {
+	t.Setenv("FACTORY_FAKE_PROBE", `{"event":"probe","claude_code_version":"2.1.354","sdk_version":"0.3.354","account":{"apiKeySource":"none"}}`)
+	if v, err := d.CheckVersion(context.Background()); err != nil || v != "claude-agent-sdk 0.3.354 (Claude Code 2.1.354)" {
 		t.Fatal(v, err)
 	}
-	t.Setenv("FACTORY_FAKE_PROBE", `{"event":"probe","claude_code_version":"2.1.300","sdk_version":"0.3.284","account":{}}`)
+	t.Setenv("FACTORY_FAKE_PROBE", `{"event":"probe","claude_code_version":"2.1.300","sdk_version":"0.3.354","account":{}}`)
 	if _, err := d.CheckVersion(context.Background()); err == nil {
 		t.Fatal("unsupported version accepted")
 	}

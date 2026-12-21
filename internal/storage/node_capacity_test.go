@@ -169,7 +169,7 @@ func TestDriverTransitions(t *testing.T) {
 	ctx := context.Background()
 	co := DefaultCompany
 	ok := NodeDriver{Name: "codex", Version: "codex-cli 0.162.1", OK: true}
-	authFail := NodeDriver{Name: "claude", Version: "2.1.284", OK: false, Check: "probe", Detail: "claude.auth: not logged in"}
+	authFail := NodeDriver{Name: "claude", Version: "2.1.354", OK: false, Check: "probe", Detail: "claude.auth: not logged in"}
 	register(t, s, "n1", 1, func(r *NodeRegistration) { r.Drivers = []NodeDriver{ok, authFail} })
 	events := func() []FeedItem {
 		t.Helper()
@@ -205,7 +205,7 @@ func TestDriverTransitions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	claudeOK := NodeDriver{Name: "claude", Version: "2.1.284", OK: true}
+	claudeOK := NodeDriver{Name: "claude", Version: "2.1.354", OK: true}
 	beat(ok, claudeOK)
 	if e = events(); len(e) != 2 || e[1].Type != "driver_restored" || e[1].Attention {
 		t.Fatalf("%+v", e)
