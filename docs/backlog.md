@@ -148,6 +148,20 @@
        Direction: a report that asks the owner to act lands in escalations (and Telegram), not only in the inbox.
   - Give it its own OpenSpec change when picked up; (2) and (3) can go together.
 
+- **A session tie outlives a node that cannot take the run, recorded 2026-12-21, not planned.**
+  - *What happened.* In tvorog a Trip Map backend task (4749302a) started on `mac2`, then got task `resources:
+    {deploy: 1}` after the owner decided deploys run only on `tvorog-mac` (the only node declaring `deploy`). Its next
+    run was session-tied to `mac2`: Core offered it to no other node, `mac2` could never claim it (no `deploy`
+    capacity), and because `mac2` stayed online and unpaused the release timer never started. The run ended
+    `unclaimed` after 15 minutes, a new queued run was tied the same way, and the PM escalated after 30 minutes.
+    `POST /nodes/{id}/sessions/release` refused ("holds this session and is active"); it worked only after pausing
+    `mac2` with `sessions: keep`, releasing that run and resuming the node.
+  - *Defect.* Session affinity treats a holder as active by its online/pause state only. A holder whose labels,
+    resources, drivers or project readiness can never satisfy the run is not able to take it and should count as
+    inactive for that run (release at once, or start the timer), the same as "unable to run the agent". "Release now"
+    should also work for a run its holder cannot take.
+  - Give it its own OpenSpec change when picked up (session-affinity release on capability mismatch).
+
 The NATS company-isolation issue (a node's NATS login could damage other companies' streams, and a
 revoked node kept its login) is closed by `http-node-transport`: NATS is removed and nodes reach Core only through
 signed HTTPS requests, checked per company and per node.
