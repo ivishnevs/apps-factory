@@ -694,6 +694,11 @@ func (c *Core) scheduleCompany(ctx context.Context, company string) error {
 	if err != nil {
 		return err
 	}
+	pauses, err := c.Store.Pauses(ctx, company)
+	if err != nil {
+		return err
+	}
+	ready = withoutPaused(ready, pauses)
 	// The dispatcher and why share one decision (trigger-log-scheduling D3): only a runnable verdict
 	// dispatches (backoff, pauses, parks, dependencies, capacity and an idle task without new input wait).
 	var runnable []tasks.Snapshot
@@ -746,6 +751,24 @@ func (c *Core) scheduleCompany(ctx context.Context, company string) error {
 		}
 	}
 	return nil
+}
+
+// withoutPaused drops the READY tasks a company, project or agent pause covers. Their verdict is never runnable, so
+// a tick does not load a snapshot of each one only to find the pause: a long paused backlog costs nothing. Quota,
+// node and task pauses stay with tasks.Evaluate, and so does the reason shown by why.
+func withoutPaused(ready []tasks.Task, pauses []storage.Pause) []tasks.Task {
+	projects, agents := map[string]bool{}, map[string]bool{}
+	for _, p := range pauses {
+		switch p.Scope {
+		case "company":
+			return nil
+		case "project":
+			projects[p.Target] = true
+		case "agent":
+			agents[p.Target] = true
+		}
+	}
+	return slices.DeleteFunc(ready, func(t tasks.Task) bool { return projects[t.ProjectID] || agents[t.Assignee] })
 }
 
 // oldestTrigger is the sequence of the task's oldest unhandled trigger (sequences grow with time).
