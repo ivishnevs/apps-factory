@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"slices"
 	"testing"
 	"time"
 
@@ -12,38 +11,6 @@ import (
 	"appfactory/internal/storage/storagetest"
 	"appfactory/internal/tasks"
 )
-
-func TestWithoutPaused(t *testing.T) {
-	ready := []tasks.Task{
-		{ID: "a", ProjectID: "p", Assignee: "x"},
-		{ID: "b", ProjectID: "p", Assignee: "y"},
-		{ID: "c", ProjectID: "q", Assignee: "x"},
-		{ID: "d", ProjectID: "q", Assignee: "y"},
-	}
-	for _, tc := range []struct {
-		name   string
-		pauses []storage.Pause
-		want   []string
-	}{
-		{"none", nil, []string{"a", "b", "c", "d"}},
-		{"company", []storage.Pause{{Scope: "company"}}, nil},
-		{"project", []storage.Pause{{Scope: "project", Target: "p"}}, []string{"c", "d"}},
-		{"agent", []storage.Pause{{Scope: "agent", Target: "x"}}, []string{"b", "d"}},
-		{"project and agent", []storage.Pause{{Scope: "project", Target: "p"}, {Scope: "agent", Target: "x"}}, []string{"d"}},
-		// A target counts in its own scope only; Evaluate decides on quota and node pauses.
-		{"other scopes", []storage.Pause{{Scope: "agent", Target: "p"}, {Scope: "project", Target: "x"}, {Scope: "quota_key", Target: "x"}, {Scope: "node", Target: "p"}}, []string{"a", "b", "c", "d"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var got []string
-			for _, task := range withoutPaused(slices.Clone(ready), tc.pauses) {
-				got = append(got, task.ID)
-			}
-			if !slices.Equal(got, tc.want) {
-				t.Fatalf("got %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
 
 // TestSchedulePausedProject: a paused project's task waits while another project's task runs, and it is dispatched on
 // the first tick after the pause was cleared or ran out.

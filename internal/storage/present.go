@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -50,6 +49,11 @@ func presentTask(ctx context.Context, q querier, company string, t *tasks.Task) 
 	return presentDuplicates(ctx, q, company, []*tasks.Task{t})
 }
 
+// waitCyclesSQL takes the ids as an array: the planner then reads a few tasks' triggers by index. It scans the whole
+// trigger log when they come from a subquery.
+const waitCyclesSQL = `SELECT task_id,max(created_at) FROM task_triggers
+ WHERE company_id=? AND kind=? AND task_id=ANY(?) GROUP BY task_id`
+
 // presentWaitCycles sets WaitCycleAt on the open tasks the stall sweep woke out of a wait cycle, in one query.
 func presentWaitCycles(ctx context.Context, q querier, company string, ts []*tasks.Task) error {
 	ids := []string{}
@@ -67,9 +71,7 @@ func presentWaitCycles(ctx context.Context, q querier, company string, ts []*tas
 	if len(ids) == 0 {
 		return nil
 	}
-	list, _ := json.Marshal(ids)
-	rows, err := q.QueryContext(ctx, `SELECT task_id,max(created_at) FROM task_triggers
- WHERE company_id=? AND kind=? AND task_id IN (SELECT jsonb_array_elements_text(?::jsonb)) GROUP BY task_id`, company, WaitCycleReason, string(list))
+	rows, err := q.QueryContext(ctx, waitCyclesSQL, company, WaitCycleReason, ids)
 	if err != nil {
 		return err
 	}

@@ -398,16 +398,32 @@ func (s *Store) Tasks(ctx context.Context, company, project, status string) ([]t
 	if err != nil {
 		return nil, err
 	}
-	if err = presentTasks(ctx, s.DB, company, ts); err != nil || status == "" {
-		return ts, err
+	if status == "" {
+		return ts, presentTasks(ctx, s.DB, company, ts)
 	}
-	out := ts[:0]
-	for _, t := range ts {
-		if t.Status == status {
-			out = append(out, t)
-		}
+	return s.presentedAs(ctx, company, status, ts)
+}
+
+// UnpausedReadyTasks is Tasks with status READY, without the tasks a company, project or agent pause covers: the
+// scheduler asks every tick, and presenting a long paused backlog takes several queries per task. Quota, node and task
+// pauses stay with tasks.Evaluate.
+func (s *Store) UnpausedReadyTasks(ctx context.Context, company string) ([]tasks.Task, error) {
+	ts, err := listDocs[tasks.Task](ctx, s.DB, `SELECT t.body FROM tasks t WHERE t.company_id=? AND t.status='READY'
+ AND NOT EXISTS(SELECT 1 FROM pauses p WHERE p.company_id=t.company_id AND (p.until=0 OR p.until>?)
+ AND (p.scope='company' OR p.scope='project' AND p.target=t.project_id OR p.scope='agent' AND p.target=t.assignee))
+ ORDER BY t.priority DESC,t.created_at,t.id`, company, s.Now().Unix())
+	if err != nil {
+		return nil, err
 	}
-	return out, nil
+	return s.presentedAs(ctx, company, "READY", ts)
+}
+
+// presentedAs presents ts in place and keeps the tasks whose presented status is status.
+func (s *Store) presentedAs(ctx context.Context, company, status string, ts []tasks.Task) ([]tasks.Task, error) {
+	if err := presentTasks(ctx, s.DB, company, ts); err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(ts, func(t tasks.Task) bool { return t.Status != status }), nil
 }
 func (s *Store) CreateTask(ctx context.Context, company string, in tasks.Create) (tasks.Task, error) {
 	return mutate(ctx, s, company, "task.create", in.RequestID, in, func(tx *Tx) (tasks.Task, error) { return createTaskTx(ctx, tx, in) })

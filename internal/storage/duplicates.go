@@ -453,11 +453,10 @@ func presentDuplicates(ctx context.Context, q querier, company string, ts []*tas
 	if len(ids) == 0 {
 		return nil
 	}
-	list, _ := json.Marshal(ids)
 	rows, err := q.QueryContext(ctx, `SELECT d.task_id,d.other_id,d.reasons,d.keys,d.status,a.body->>'title',a.status,a.assignee,b.body->>'title',b.status,b.assignee
  FROM task_duplicates d JOIN tasks a ON a.company_id=d.company_id AND a.id=d.task_id JOIN tasks b ON b.company_id=d.company_id AND b.id=d.other_id
- WHERE d.company_id=? AND (d.task_id IN (SELECT jsonb_array_elements_text(?::jsonb)) OR d.other_id IN (SELECT jsonb_array_elements_text(?::jsonb)))
- ORDER BY d.created_at,d.task_id,d.other_id`, company, string(list), string(list))
+ WHERE d.company_id=? AND (d.task_id=ANY(?) OR d.other_id=ANY(?))
+ ORDER BY d.created_at,d.task_id,d.other_id`, company, ids, ids)
 	if err != nil {
 		return err
 	}
